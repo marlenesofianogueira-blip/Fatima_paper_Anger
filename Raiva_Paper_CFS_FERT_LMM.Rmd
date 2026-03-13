@@ -26,7 +26,7 @@ library(patchwork)
 
 
 #Ler ficheiro excel
-database <- read.xlsx("/Users/marlene/Desktop/Fatima_paper/Database_STAXI_CFS_FERT_GoNoGo.xlsx", sep = ";")
+database <- read.xlsx("/Users/marlene/Desktop/Fatima_paper_Anger/Database_STAXI_CFS_FERT_GoNoGo.xlsx", sep = ";")
 
 # selecionar variáveis de interesse
 database_clean <- database %>%
@@ -334,7 +334,7 @@ summary(model_CFS_STAXI_trait_b)
 
 
 # CFS - STAXI IN 
-model_CFS_STAXI_IN <- lmer(RT ~ Emotion * STAXI_ER_IN + (1 | ID), data = CFS_long)
+model_CFS_STAXI_IN <- lmer(RT  ~ STAXI_ER_IN * Emotion + (1 | ID), data = CFS_long)
 summary(model_CFS_STAXI_IN) 
 # STAXI_IN não significativa p=0.483 
 # *Emotion anger_neutral p=0.043
@@ -351,6 +351,16 @@ summary(model_CFS_STAXI_IN_b)
 # ***Age p=0.0004 
 # Sex marginally p=0.078
 
+
+coorela <- CFS_long %>%
+group_by(Emotion) %>%
+summarise(cor = cor(RT, STAXI_ER_IN))
+
+library(emmeans)
+
+emtrends(model_CFS_STAXI_IN, ~ Emotion, var="STAXI_ER_IN")
+
+cor(CFS_long$RT, CFS_long$STAXI_ER_IN) #0.310 deu à fatima
 
 #CFS - STAXI_OUT
 model_CFS_STAXI_OUT <- lmer(RT ~ Emotion * STAXI_ER_OUT + (1 | ID), data = CFS_long)
@@ -1070,8 +1080,136 @@ FIGURE_CFS <- (p_CFS_IN | p_CFS_OUT) /
 
 
 
+```
+# NEW PLOTS For emotion cognition paper 13032026 
+```{r, echo=FALSE}
+
+library(ggeffects)
+library(ggplot2)
+library(dplyr)
+
+# ============================================================
+# FUNCTION TO GENERATE AND SAVE PLOTS
+# ============================================================
+
+plot_and_save <- function(model, dataset, staxi_var, emos, 
+                          xlab, ylab, title, filename) {
+  
+  # 1. Filter dataset
+  df_sub <- dataset %>% filter(Emotion %in% emos)
+  
+  # 2. Predictions
+  pred <- ggpredict(model, terms = c(staxi_var, "Emotion"))
+  pred <- pred %>% filter(group %in% emos)
+  
+  # 3. Plot
+  p <- ggplot(pred, aes(x = x, y = predicted, colour = group)) +
+    geom_line(size = 1.2) +
+    geom_ribbon(aes(ymin = conf.low, ymax = conf.high, fill = group),
+                alpha = 0.15, colour = NA) +
+    labs(
+      title = title,
+      x = xlab,
+      y = ylab,
+      colour = "Emotion",
+      fill = "Emotion"
+    ) +
+    theme_classic(base_size = 14)
+  
+  # 4. Export
+  ggsave(filename, p, width = 7, height = 5, dpi = 300)
+  
+  return(p)
+}
+
+# ============================================================
+# =======================   CFS   =============================
+# ============================================================
+
+# ---- CFS — STAXI IN (anger vs neutral) ----
+plot_and_save(
+  model = model_CFS_STAXI_IN,
+  dataset = CFS_long,
+  staxi_var = "STAXI_ER_IN",
+  emos = c("anger", "neutral"),
+  xlab = "STAXI ER In",
+  ylab = "Predicted RT",
+  title = "CFS — STAXI ER In × Emotion",
+  filename = "CFS_STAXI_IN_anger_neutral.png"
+)
+
+# ---- CFS — STAXI TRAIT (anger vs neutral) ----
+plot_and_save(
+  model = model_CFS_STAXI_trait,
+  dataset = CFS_long,
+  staxi_var = "STAXI_T_Total",
+  emos = c("anger", "neutral"),
+  xlab = "STAXI Trait",
+  ylab = "Predicted RT",
+  title = "CFS — STAXI Trait × Emotion",
+  filename = "CFS_STAXI_trait_anger_neutral.png"
+)
+
+# ---- CFS — STAXI STATE (anger, neutral, happy) ----
+plot_and_save(
+  model = model_CFS_STAXI_state,
+  dataset = CFS_long,
+  staxi_var = "STAXI_S_Total",
+  emos = c("anger", "neutral", "happy"),
+  xlab = "STAXI State",
+  ylab = "Predicted RT",
+  title = "CFS — STAXI State × Emotion",
+  filename = "CFS_STAXI_state_anger_neutral_happy.png"
+)
+
+# ============================================================
+# =====================   FERT AC   ==========================
+# ============================================================
+
+# ---- FERT AC — STAXI OUT (anger vs fear) ----
+plot_and_save(
+  model = model_FERT_AC_STAXI_OUT,
+  dataset = FERT_AC_long,
+  staxi_var = "STAXI_ER_OUT",
+  emos = c("anger", "fear"),
+  xlab = "STAXI ER Out",
+  ylab = "Predicted Accuracy",
+  title = "FERT AC — STAXI ER Out × Emotion",
+  filename = "FERT_AC_STAXI_OUT_anger_fear.png"
+)
+
+# ============================================================
+# =====================   FERT RT   ==========================
+# ============================================================
+
+# ---- FERT RT — STAXI TRAIT (anger vs fear) ----
+plot_and_save(
+  model = model_FERT_RT_STAXI_trait,
+  dataset = FERT_RT_long,
+  staxi_var = "STAXI_T_Total",
+  emos = c("anger", "fear"),
+  xlab = "STAXI Trait",
+  ylab = "Predicted RT",
+  title = "FERT RT — STAXI Trait × Emotion",
+  filename = "FERT_RT_STAXI_trait_anger_fear.png"
+)
+
+# ---- FERT RT — STAXI STATE (anger vs neutral) ----
+plot_and_save(
+  model = model_FERT_RT_STAXI_state,
+  dataset = FERT_RT_long,
+  staxi_var = "STAXI_S_Total",
+  emos = c("anger", "neutral"),
+  xlab = "STAXI State",
+  ylab = "Predicted RT",
+  title = "FERT RT — STAXI State × Emotion",
+  filename = "FERT_RT_STAXI_state_anger_neutral.png"
+)
 
 
 ```
-# 
+
 ```{r, echo=FALSE}
+
+
+```
