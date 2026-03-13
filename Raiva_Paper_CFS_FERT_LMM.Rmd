@@ -1,0 +1,1077 @@
+---
+title: "Paper_CFS_FERT_LMM"
+author: "Marlene Nogueira"
+date: "2026-01-14"
+output: html_document
+---
+
+## Caminhos e docs
+Começamos por criar os caminhos onde está toda a informação.
+
+```{r cars}
+rm(list = ls())
+
+library(lme4)
+library(lmerTest) 
+library(openxlsx)
+library(dplyr)
+library(tidyr)
+library(ggeffects)
+library(performance)
+library(ggplot2)
+library(modelsummary)
+library(broom.mixed)
+library(purrr)
+library(patchwork)
+
+
+#Ler ficheiro excel
+database <- read.xlsx("/Users/marlene/Desktop/Fatima_paper/Database_STAXI_CFS_FERT_GoNoGo.xlsx", sep = ";")
+
+# selecionar variáveis de interesse
+database_clean <- database %>%
+  select(
+    ID, Sex, Age, Occupation,
+    STAXI_S_Total, STAXI_T_Temp, STAXI_T_Reac, STAXI_T_Total,
+    STAXI_ER_IN, STAXI_ER_OUT, STAXI_ER_AC, STAXI_ER_ER, STAXI_ER_SUM,
+    CFS_RT_anger, CFS_RT_fear, CFS_RT_happy, CFS_RT_neutral,
+    FERT_e_anger_RTmean, FERT_e_fear_RTmean, FERT_e_happy_RTmean, FERT_e_neutral_RTmean,
+    FERT_e_anger_TotalCorrectPercent, FERT_e_fear_TotalCorrectPercent,
+    FERT_e_happy_TotalCorrectPercent, FERT_e_neutral_TotalCorrectPercent
+  )
+
+# CFS LONG
+CFS_long <- database_clean %>%
+  pivot_longer(
+    cols = starts_with("CFS_RT_"),
+    names_to = "Emotion",
+    values_to = "RT"
+  ) %>%
+  mutate(
+    Emotion = sub("CFS_RT_", "", Emotion)  # remove prefixo
+  )
+
+# FERT LONG
+FERT_RT_long <- database_clean %>%
+  pivot_longer(
+    cols = ends_with("RTmean"),
+    names_to = "Emotion",
+    values_to = "RT"
+  ) %>%
+  mutate(
+    Emotion = sub("FERT_e_", "", Emotion),
+    Emotion = sub("_RTmean", "", Emotion)
+  )
+
+FERT_AC_long <- database_clean %>%
+  pivot_longer(
+    cols = ends_with("TotalCorrectPercent"),
+    names_to = "Emotion",
+    values_to = "Accuracy"
+  ) %>%
+  mutate(
+    Emotion = sub("FERT_e_", "", Emotion),
+    Emotion = sub("_TotalCorrectPercent", "", Emotion)
+  )
+
+```
+
+## Modelos lineares CFS e FERT ##
+Testamos modelos lineares para ver o efeito de emoção para a CFS e FERT, onde a emoção funciona como preditor. 
+Para isso vamos precisar de:
+- separar CFS e FERT em 2 bases de dados 
+- reorganizar os dados para termos uma coluna com Emotion + coluna RT - formato longo
+
+
+# CFS model
+Este modelo explica cerca de 22% da variância (R2 = 0.22) 
+Não se observa efeito significativo de emoção (quando controlamos ou não para idade e sexo) - o que não replica previous findings onde se observa que faces de medo quebram a supressão mais rapidamente que as happy. 
+Observa-se efeito "fortes" de sexo (p= 0.000511) e idade (2.05e-11). 
+Isto significa que tanto o sexo como a idade são preditores e têm um efeito forte e robusto na deteção de faces a nível implicito.
+
+* Valerá a pena complicar?
+Pode fazer sentido olharmos para sexo e idade em interação com emoção - quando supomos qe a emoção afeta de forma diferente homens vs mulheres, jovens vs idosos. Para verificar isso fiz ambos modelos (com e sem interação) e depois comparei ambos com ANOVA - p = 0.9989. Como p < 0.05, então o modelo com interações não melhora o ajuste e faz sentido manter o modelo aditivo. 
+
+# FERT model
+----- RT
+
+O modelo explica cerca de 44% da variância nos tempos de reação (R² = 0.44) - ajuste moderado.
+A emoção tem um impacto forte e significativo nos tempos de reação:
+Fear: RT +505 ms mais lento do que anger (p < .001)
+Happy: RT −222 ms mais rápido do que anger (p = .001)
+Neutral: RT −280 ms mais rápido do que anger (p < .001)
+Medo é claramente a emoção mais lenta, enquanto happy e neutral são mais rápidas.
+
+Preditores: Idade - RT aumenta 22ms por ano (p < 0.001), sexo não significativo. 
+
+
+----- AC
+
+O modelo explica 78% da variância (R² = 0.78) - ajuste muito forte.
+A emoção é o preditor dominante da precisão:
+Fear: −29.7 pontos percentuais vs anger (p < .001)
+Happy:  +9.25 pp vs anger (p < .001)
+Neutral: +25.75 pp vs anger (p < .001)
+
+Medo é claramente a emoção mais difícil, com acertos muito mais baixos.
+Neutral é a mais fácil, seguida de happy.
+
+Preditores: nem sex nem idade são preditores. 
+
+* Valerá a pena complicar?
+Tanto para RT como AC a comparação entre com ou sem interação de sexo e idade não é significativa, o que indica que as interações não melhoram os modelos. Ou seja, não vale a pena complicar. 
+
+```{r Simple Linear models, echo=FALSE}
+
+## ---- CFS ---- ##
+model_CFS <- lm(RT ~ Emotion + Sex + Age, data = CFS_long) 
+summary(model_CFS) # no significant effects of emotion 
+
+# CFS_long$Emotion <- relevel(factor(CFS_long$Emotion), ref = "anger") just if anger is not the reference level
+
+model_CFS_interaction <- lm(RT ~ Emotion * Sex * Age, data = CFS_long) 
+summary(model_CFS_interaction)
+
+# comparamos ambos modelos com ANOVA
+anova(model_CFS, model_CFS_interaction)
+
+
+## --- FERT ---##
+model_FERT_RT <- lm(RT ~ Emotion + Sex + Age, data = FERT_RT_long)
+summary(model_FERT_RT)
+#model_FERT_RT_interaction <- lm(RT ~ Emotion * Sex * Age, data = FERT_RT_long)
+#summary(model_FERT_RT_interaction)
+
+model_FERT_AC <- lm(Accuracy ~ Emotion + Sex + Age, data = FERT_AC_long)
+summary(model_FERT_AC)
+#model_FERT_AC_interaction <- lm(Accuracy ~ Emotion * Sex * Age, data = FERT_AC_long)
+#summary(model_FERT_AC)
+
+# comparamos modelos FERT RT
+anova(model_FERT_RT,model_FERT_RT_interaction) # p = 0.7128
+
+# comparamos modelos FERT RT
+anova(model_FERT_AC,model_FERT_AC_interaction) # p = 0.3867
+
+```
+
+# Plots linear models
+
+Temos 3 LM plots onde podemos ver o efeito de emoção para CFS RT, FERT RT e FERT AC. 
+```{r Plots, echo=FALSE}
+
+theme_pub <- theme_classic(base_size = 16) +
+  theme(
+    axis.title = element_text(size = 18),
+    axis.text = element_text(size = 14),
+    legend.title = element_text(size = 16),
+    legend.text = element_text(size = 14),
+    plot.title = element_text(size = 20, face = "bold", hjust = 0.5),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank()
+  )
+
+# CFS
+plot_CFS <- ggpredict(model_CFS, terms = "Emotion") %>%
+  plot() +
+  labs(title = "Emotion Effect on CFS Reaction Times")
+plot_CFS
+
+plot_CFS_RT <- ggpredict(model_CFS, terms = "Emotion") %>%
+  plot() +
+  labs(
+    title = "Emotion Effect on Reaction Times (CFS)",
+    x = "Emotion",
+    y = "Reaction Times (s)"
+  ) +
+  scale_color_brewer(palette = "Dark2") +
+  scale_fill_brewer(palette = "Dark2") +
+  theme_pub
+
+plot_CFS_RT
+
+
+#FET RT
+ggpredict(model_FERT_RT, terms = "Emotion") %>%
+  plot() +
+  labs(title = "Emotion Effect on FERT Reaction Times")
+
+plot_FERT_RT <- ggpredict(model_FERT_RT, terms = "Emotion") %>%
+  plot() +
+  labs(
+    title = "Emotion Effect on Reaction Times (FERT)",
+    x = "Emotion",
+    y = "Reaction Times (ms)"
+  ) +
+  scale_color_brewer(palette = "Dark2") +
+  scale_fill_brewer(palette = "Dark2") +
+  theme_pub
+
+plot_FERT_RT
+
+
+#FERT AC
+ggpredict(model_FERT_AC, terms = "Emotion") %>%
+  plot() +
+  labs(title = "Emotion Effect on FERT Accuracy")
+
+plot_FERT_AC <- ggpredict(model_FERT_AC, terms = "Emotion") %>%
+  plot() +
+  labs(
+    title = "Emotion Effect on Accuracy (FERT)",
+    x = "Emotion",
+    y = "Percentage of correct answers"
+  ) +
+  scale_color_brewer(palette = "Dark2") +
+  scale_fill_brewer(palette = "Dark2") +
+  theme_pub
+
+plot_FERT_AC
+
+
+ggsave("figures/plot_CFS_RT.pdf", plot_CFS_RT,
+       width = 8, height = 6)
+
+ggsave("figures/plot_FERT_RT.pdf", plot_FERT_RT,
+       width = 8, height = 6)
+
+ggsave("figures/plot_FERT_AC.pdf", plot_FERT_AC,
+       width = 8, height = 6)
+
+
+```
+
+## Linear Mixed Models 
+Usámos modelos lineares mistos com intercepto aleatório por participante para controlar a dependência entre medidas repetidas (Emotion). 
+Raiva é o nível de referência - as comparações entre emoções são feitas com Raiva e X emotion. 
+
+
+--- CFS ---
+O modelo mostra que emoção, idade e diferenças individuais entre participantes influenciam significativamente o tempo de reação no CFS.
+Emoção tem um efeito claro: fear (p < .001) e neutral (p = .007) são processadas mais rapidamente do que anger, enquanto happy é mais lenta (p = .036.
+Idade é um preditor forte - p < .001: RT aumenta com a idade (+0.071s por ano).
+
+O termo aleatório confirma que os participantes diferem bastante entre si, justificando o uso de um modelo misto.
+
+
+--- FERT RT ---
+O modelo mostra que emoção é o fator dominante no desempenho da FERT RT: 
+Fear - tempos de reação muito mais lentos (p < .001)
+Happy e neutral - tempos mais rápidos (p < .001)
+Idade é um preditor moderado - p = .0027: RT aumenta com a idade (+0.22ms por ano).
+
+O termo aleatório confirma que os participantes diferem bastante entre si, justificando o uso de um modelo misto.
+
+
+--- FERT AC ---
+O modelo mostra que emoção é o fator dominante no desempenho da FERT AC: 
+Fear - acertos muito baixos (p < .001)
+Happy e neutral - acertos mais elevados (p < .001)
+Sexo (p = .155) e idade (p = .275) não influenciam significativamente a percentagem de acerto. 
+
+Variabilidade moderada justificando o uso de um modelo misto.
+
+
+* FICOU DECIDIDO NÃO USAR COVARIATES PARA ESTE PAPER, UMA VEZ QUE FOI ALGO QUE NÃO FOI REPORTADO NAS ANÁLISES ANTERIORES.
+
+```{r - LMM models, echo=FALSE}
+
+# CFS
+model_CFS_mixed <- lmer(RT ~ Emotion + (1 | ID), data = CFS_long)
+summary(model_CFS_mixed)
+#check_model(model_CFS_mixed, check = c("pp_check", "outliers")) #2 outliers detectados 56 e 203 - não problemáticos em LMMs; pp_check sugere que modelo nã captura toda a variabilidade - esperado!
+#check_normality(model_CFS_mixed) # Warning: Non-normality of residuals detected (p < .001).
+
+model_CFS_mixed_b <- lmer(RT ~ Emotion + Age + Sex + (1 | ID), data = CFS_long)
+summary(model_CFS_mixed_b)
+
+#FERT RT
+model_FERT_RT_mixed <- lmer(RT ~ Emotion + (1 | ID), data = FERT_RT_long)
+summary(model_FERT_RT_mixed)
+#check_model(model_FERT_RT_mixed, check = c("pp_check", "outliers")) #OK!
+
+model_FERT_RT_mixed_b <- lmer(RT ~ Emotion + Age + Sex + (1 | ID), data = FERT_RT_long)
+summary(model_FERT_RT_mixed_b)
+
+#FERT AC
+model_FERT_AC_mixed <- lmer(Accuracy ~ Emotion + (1 | ID), data = FERT_AC_long)
+summary(model_FERT_AC_mixed)
+#check_model(model_FERT_AC_mixed, check = c("pp_check", "outliers")) #OK!
+
+model_FERT_AC_mixed_b <- lmer(Accuracy ~ Emotion + Age + Sex + (1 | ID), data = FERT_AC_long)
+summary(model_FERT_AC_mixed_b)
+
+```
+### Linear Mixed Models with STAXI
+
+Usamos modelos lineares mistos (LMMs) para estudar a relação entre CFS, FERT e as variáveis STAXI. 
+
+Necessário decidir quais as variáveis STAXI de interesse para os modelos. 
+
+Para exemplo vou usar STAXI_S_Total e STAXI_T_Total, que não se mostraram como preditores significativos da CFS, FERT RT ou AC. 
+
+```{r, echo=FALSE}
+
+#### CFS LMMS ####
+
+# CFS - STAXI TRAIT 
+model_CFS_STAXI_trait <- lmer(RT ~ Emotion * STAXI_T_Total  + (1 | ID), data = CFS_long)
+summary(model_CFS_STAXI_trait) 
+# STAXI_trait não significativa p=0.255 
+# **Emotion anger_neutral p=0.009
+# ~Emotion_anger_fear-STAXI_trait p=0.083
+# ***Emotion_anger_neutral-STAXI_trait p=0.001
+
+model_CFS_STAXI_trait_b <- lmer(RT ~ Emotion * STAXI_T_Total + Sex + Age + (1 | ID), data = CFS_long)
+summary(model_CFS_STAXI_trait_b) 
+# *STAXI_trait significativa p=0.023 (muda para significativa)
+# **Emotion anger_neutral p=0.009
+# ~Emotion_anger_fear-STAXI_trait p=0.083
+# ***Emotion_anger_neutral-STAXI_trait p<0.001
+
+# ***Age p<0.001 
+# Sex p=0.106
+
+
+# CFS - STAXI IN 
+model_CFS_STAXI_IN <- lmer(RT ~ Emotion * STAXI_ER_IN + (1 | ID), data = CFS_long)
+summary(model_CFS_STAXI_IN) 
+# STAXI_IN não significativa p=0.483 
+# *Emotion anger_neutral p=0.043
+# *Emotion_anger_fear-STAXI_ER_IN p=0.017
+# **Emotion_anger_neutral-STAXI_ER_IN p=0.005
+
+model_CFS_STAXI_IN_b <- lmer(RT ~ Emotion * STAXI_ER_IN + Sex + Age + (1 | ID), data = CFS_long)
+summary(model_CFS_STAXI_IN_b) 
+# STAXI_IN não significativa p=0.103 (diminui unica diferença com o modelo com AGE e SEX)
+# *Emotion anger_neutral p=0.043
+# *Emotion_anger_fear-STAXI_ER_IN p=0.017
+# **Emotion_anger_neutral-STAXI_ER_IN p=0.005
+
+# ***Age p=0.0004 
+# Sex marginally p=0.078
+
+
+#CFS - STAXI_OUT
+model_CFS_STAXI_OUT <- lmer(RT ~ Emotion * STAXI_ER_OUT + (1 | ID), data = CFS_long)
+summary(model_CFS_STAXI_OUT) 
+# STAXI_OUT malginalmente significativa p=0.080
+# Sem mais resultados significativos
+
+model_CFS_STAXI_OUT_b <- lmer(RT ~ Emotion * STAXI_ER_OUT + Sex + Age + (1 | ID), data = CFS_long)
+summary(model_CFS_STAXI_OUT_b) 
+# STAXI_OUT malginalmente significativa p=0.087
+# Sem mais resultados significativos
+
+#**Age p=0.01 
+# Sex p=0.087
+
+
+#CFS - STAXI state
+model_CFS_STAXI_state <- lmer(RT ~ Emotion * STAXI_S_Total + (1 | ID), data = CFS_long)
+summary(model_CFS_STAXI_state) 
+# *Emotion anger_neutral p=0.012
+# *Emotion anger_happy p=0.048
+# STAXI_state significativa p=0.036
+# *Emotion_anger_neutral-STAXI_state p=0.001
+
+model_CFS_STAXI_state_b <- lmer(RT ~ Emotion * STAXI_S_Total + Age + Sex + (1 | ID), data = CFS_long)
+summary(model_CFS_STAXI_state_b)
+# *Emotion anger_neutral p=0.012
+# *Emotion anger_happy p=0.048
+# STAXI_state significativa p=0.014
+# *Emotion_anger_neutral-STAXI_state p=0.001
+
+#Age p< 0.001
+#Sex not significant
+
+
+#### FERT RT LMMS ####
+
+# FERT RT - STAXI trait
+model_FERT_RT_STAXI_trait <- lmer(RT ~ Emotion * STAXI_T_Total + (1 | ID), data = FERT_RT_long)
+summary(model_FERT_RT_STAXI_trait)
+# STAXI_trait não significativa p=0.590
+# STAXI_trait_Emotion_anger-neutral marginal p=0.062
+
+model_FERT_RT_STAXI_trait_b <- lmer(RT ~ Emotion * STAXI_T_Total + Sex + Age + (1 | ID), data = FERT_RT_long)
+summary(model_FERT_RT_STAXI_trait_b)
+# STAXI_trait não significativa p=0.961
+# ~STAXI_trait_Emotion_anger-neutral marginal p=0.062
+
+# **Age significativo p=0.008
+# Sex não significativo
+
+
+# FERT RT - STAXI IN
+model_FERT_RT_STAXI_IN <- lmer(RT ~ Emotion * STAXI_ER_IN + (1 | ID), data = FERT_RT_long)
+summary(model_FERT_RT_STAXI_IN)
+# *Emotion anger_fear p=0.030
+# *Emotion anger_neutral p=0.023
+# STAXI_IN não significativa p=0.334
+
+model_FERT_RT_STAXI_IN_b <- lmer(RT ~ Emotion * STAXI_ER_IN + Sex + Age + (1 | ID),data = FERT_RT_long)
+summary(model_FERT_RT_STAXI_IN_b) 
+#Emotion anger_fear p <0.001
+#Emotion anger_happy p <0.001
+#Emotion anger_neutral p <0.001
+# STAXI_OUT não significativa (p=0.897)
+
+#**Age p=0.004
+#Sex não significativo p=0.757
+
+
+# FERT RT - STAXI OUT
+model_FERT_RT_STAXI_OUT <- lmer(RT ~ Emotion * STAXI_ER_OUT + (1 | ID), data = FERT_RT_long)
+summary(model_FERT_RT_STAXI_OUT)
+# Emotion anger_fear p=0.006
+# Emotion anger_neutral p=0.029
+# STAXI_OUT não significativa
+
+model_FERT_RT_STAXI_OUT_b <- lmer(RT ~ Emotion * STAXI_ER_OUT + Sex + Age + (1 | ID),data = FERT_RT_long)
+summary(model_FERT_RT_STAXI_OUT_b) 
+#***Emotion anger_fear p <0.001
+#***Emotion anger_happy p <0.001
+#***Emotion anger_neutral p <0.001
+# STAXI_OUT não significativa (p=0.929)
+
+#Age p=0.003
+#Sex não significativo p=0.757
+
+
+# FERT RT - STAXI State
+model_FERT_RT_STAXI_state <- lmer(RT ~ Emotion * STAXI_S_Total + (1 | ID), data = FERT_RT_long)
+summary(model_FERT_RT_STAXI_state)
+# **Emotion anger_fear p=0.004
+# Emotion anger_neutral marginal p=0.070
+# STAXI_state não significativa p=0.662
+
+model_FERT_RT_STAXI_state_b <- lmer(RT ~ Emotion * STAXI_S_Total + Sex + Age + (1 | ID),data = FERT_RT_long)
+summary(model_FERT_RT_STAXI_state_b) 
+#***Emotion anger_fear p <0.001
+#***Emotion anger_happy p <0.001
+#***Emotion anger_neutral p <0.001
+# STAXI_trait não significativa (p=0.774)
+
+#Age p=0.003
+#Sex não significativo p=0.720
+
+
+
+#### FERT AC LMMS ####
+
+# FERT AC - STAXI trait
+model_FERT_AC_STAXI_trait <- lmer(Accuracy ~ Emotion * STAXI_T_Total + (1 | ID), data = FERT_AC_long)
+summary(model_FERT_AC_STAXI_trait)
+#**Emotion anger_fear p =0.001
+#*Emotion anger_happy p =0.028
+#***Emotion anger_neutral p <0.001
+# STAXI_Trait não significativa p=0.699
+
+model_FERT_AC_STAXI_trait_b <- lmer(Accuracy ~ Emotion * STAXI_T_Total + Sex + Age + (1 | ID), data = FERT_AC_long)
+summary(model_FERT_AC_STAXI_trait_b) 
+#**Emotion anger_fear p =0.001
+#*Emotion anger_happy p =0.028
+#***Emotion anger_neutral p <0.001
+# STAXI_Trait não significativa p=0.526
+
+# Age p=0.280
+# Sex p=0.157
+ 
+
+# FERT AC - STAXI IN
+model_FERT_AC_STAXI_IN <- lmer(Accuracy ~ Emotion * STAXI_ER_IN + (1 | ID), data = FERT_AC_long)
+summary(model_FERT_AC_STAXI_IN)
+#***Emotion anger_fear p<0.001
+#**Emotion anger_happy p =0.009
+#***Emotion anger_neutral p <0.001
+# STAXI_IN significativa p=0.214
+
+
+model_FERT_AC_STAXI_IN_b <- lmer(Accuracy ~ Emotion * STAXI_ER_IN + Sex + Age + (1 | ID), data = FERT_AC_long)
+summary(model_FERT_AC_STAXI_IN_b) 
+#***Emotion anger_fear p<0.001
+#**Emotion anger_happy p =0.009
+#***Emotion anger_neutral p <0.001
+# STAXI_IN significativa p=0.159
+
+# Age p=0.178
+# Sex p=0.155
+
+
+# FERT AC - STAXI OUT
+model_FERT_AC_STAXI_OUT <- lmer(Accuracy ~ Emotion * STAXI_ER_OUT + (1 | ID), data = FERT_AC_long)
+summary(model_FERT_AC_STAXI_OUT)
+#Emotion anger_happy marginal p =0.073
+#Emotion anger_neutral p <0.001
+# STAXI_OUT significativa p=0.045
+# STAXI_OUT_anger_fear p=0.038
+
+model_FERT_AC_STAXI_OUT_b <- lmer(Accuracy ~ Emotion * STAXI_ER_OUT + Sex + Age + (1 | ID), data = FERT_AC_long)
+summary(model_FERT_AC_STAXI_OUT_b) 
+#Emotion anger_happy marginal p =0.073
+#Emotion anger_neutral p <0.001
+# STAXI_OUT significativa p=0.046
+# STAXI_OUT_anger_fear p=0.038
+
+
+# FERT AC - STAXI state
+model_FERT_AC_STAXI_state <- lmer(Accuracy ~ Emotion * STAXI_S_Total + (1 | ID), data = FERT_AC_long)
+summary(model_FERT_AC_STAXI_state)
+#**Emotion anger_fear p =0.002
+#*Emotion anger_happy p =0.041
+#***Emotion anger_neutral p <0.001
+# STAXI_state não significativa p=0.282
+
+model_FERT_AC_STAXI_state_b <- lmer(Accuracy ~ Emotion * STAXI_S_Total + Sex + Age + (1 | ID), data = FERT_AC_long)
+summary(model_FERT_AC_STAXI_state_b) 
+#**Emotion anger_fear p =0.002
+#*Emotion anger_happy p =0.041
+#***Emotion anger_neutral p <0.001
+# STAXI_Trait não significativa p=0.190
+
+# Age p=0.228
+# Sex p=0.115
+```
+### OUTPUT 
+
+2 R2 values are reported:
+
+1. *R² marginal* (R²m)
+This reflects the variance explained only by the fixed effects.
+It answers:
+How much variance do my predictors explain?
+
+2. *R² conditional* (R²c)
+This reflects the variance explained by fixed + random effects.
+It answers:
+How much variance does the entire model explain, including individual differences?
+
+
+MASTER SCRIPT — APA TABLES FOR ALL LMMs
+
+```{r Output - Tables, echo=FALSE}
+###############################################################################
+# Helper: APA formatting for p-values (bold if < .05)
+###############################################################################
+
+apa_p <- function(p){
+  p_fmt <- sprintf("%.3f", p)
+  ifelse(p < .05, paste0("**", p_fmt, "**"), p_fmt)
+}
+
+###############################################################################
+# Helper: extract fixed effects into separate columns
+###############################################################################
+
+extract_model_clean <- function(model, name){   # <-- FIXED HERE
+
+  coefs <- broom.mixed::tidy(model, effects = "fixed") %>%
+    mutate(
+      term = case_when(
+        term == "(Intercept)" ~ "Intercept",
+
+        # Emotion main effects
+        term == "Emotionfear" ~ "Anger (vs Fear)",
+        term == "Emotionhappy" ~ "Anger (vs Happy)",
+        term == "Emotionneutral" ~ "Anger (vs Neutral)",
+
+        # Interaction terms — STAXI IN
+        term == "Emotionfear:STAXI_ER_IN" ~ "Anger (vs Fear):STAXI In",
+        term == "Emotionhappy:STAXI_ER_IN" ~ "Anger (vs Happy):STAXI In",
+        term == "Emotionneutral:STAXI_ER_IN" ~ "Anger (vs Neutral):STAXI In",
+
+        # Interaction terms — STAXI OUT
+        term == "Emotionfear:STAXI_ER_OUT" ~ "Anger (vs Fear):STAXI Out",
+        term == "Emotionhappy:STAXI_ER_OUT" ~ "Anger (vs Happy):STAXI Out",
+        term == "Emotionneutral:STAXI_ER_OUT" ~ "Anger (vs Neutral):STAXI Out",
+
+        # Interaction terms — STAXI Trait
+        term == "Emotionfear:STAXI_T_Total" ~ "Anger (vs Fear):STAXI Trait",
+        term == "Emotionhappy:STAXI_T_Total" ~ "Anger (vs Happy):STAXI Trait",
+        term == "Emotionneutral:STAXI_T_Total" ~ "Anger (vs Neutral):STAXI Trait",
+
+        # Interaction terms — STAXI State
+        term == "Emotionfear:STAXI_S_Total" ~ "Anger (vs Fear):STAXI State",
+        term == "Emotionhappy:STAXI_S_Total" ~ "Anger (vs Happy):STAXI State",
+        term == "Emotionneutral:STAXI_S_Total" ~ "Anger (vs Neutral):STAXI State",
+
+        # STAXI main effects
+        term == "STAXI_ER_IN" ~ "STAXI In",
+        term == "STAXI_ER_OUT" ~ "STAXI Out",
+        term == "STAXI_T_Total" ~ "STAXI Trait",
+        term == "STAXI_S_Total" ~ "STAXI State",
+
+        # Covariates
+        term == "Sex" ~ "Sex",
+        term == "Age" ~ "Age",
+
+        TRUE ~ term
+      ),
+      Estimate = round(estimate, 3),
+      SE = round(std.error, 3),
+      df = round(df, 2),
+      t = round(statistic, 3),
+      p = apa_p(p.value)
+    ) %>%
+    select(term, Estimate, SE, df, t, p)
+
+  r2 <- performance::r2(model) %>%
+    as.data.frame() %>%
+    mutate(
+      R2_marginal = round(R2_marginal, 3),
+      R2_conditional = round(R2_conditional, 3)
+    )
+
+  list(coefs = coefs, r2 = r2)
+}
+
+###############################################################################
+# TERM ORDERING
+###############################################################################
+
+term_order <- c(
+  "Intercept",
+  "Anger (vs Fear)",
+  "Anger (vs Happy)",
+  "Anger (vs Neutral)",
+
+  # Interaction terms
+  "Anger (vs Fear):STAXI In",
+  "Anger (vs Happy):STAXI In",
+  "Anger (vs Neutral):STAXI In",
+
+  "Anger (vs Fear):STAXI Out",
+  "Anger (vs Happy):STAXI Out",
+  "Anger (vs Neutral):STAXI Out",
+
+  "Anger (vs Fear):STAXI Trait",
+  "Anger (vs Happy):STAXI Trait",
+  "Anger (vs Neutral):STAXI Trait",
+
+  "Anger (vs Fear):STAXI State",
+  "Anger (vs Happy):STAXI State",
+  "Anger (vs Neutral):STAXI State",
+
+  # STAXI main effects
+  "STAXI In",
+  "STAXI Out",
+  "STAXI Trait",
+  "STAXI State",
+
+  # Covariates
+  "Age",
+  "Sex"
+)
+
+###############################################################################
+# PART 1 — SIMPLE EMOTION MODELS
+###############################################################################
+
+simple_model_list <- list(
+  CFS_noCov = model_CFS_mixed,
+  CFS_Cov   = model_CFS_mixed_b,
+  FERT_RT_noCov = model_FERT_RT_mixed,
+  FERT_RT_Cov   = model_FERT_RT_mixed_b,
+  FERT_AC_noCov = model_FERT_AC_mixed,
+  FERT_AC_Cov   = model_FERT_AC_mixed_b
+)
+
+simple_results <- imap(simple_model_list, extract_model_clean)
+
+simple_table <- map_dfr(names(simple_results), function(model_name){
+
+  df <- simple_results[[model_name]]$coefs
+  r2 <- simple_results[[model_name]]$r2
+
+  df %>%
+    mutate(
+      Model = model_name,
+      R2_marginal = r2$R2_marginal,
+      R2_conditional = r2$R2_conditional
+    )
+})
+
+simple_table <- simple_table %>%
+  mutate(
+    Task = case_when(
+      grepl("CFS", Model) ~ "CFS",
+      grepl("FERT_RT", Model) ~ "FERT RT",
+      grepl("FERT_AC", Model) ~ "FERT Accuracy"
+    ),
+    Covariates = ifelse(grepl("_noCov", Model), "noCov", "Cov"),
+    ModelType = "Emotion only",
+    term = factor(term, levels = term_order)
+  ) %>%
+  arrange(Task, term)
+
+simple_comparison_table <- simple_table %>%
+  pivot_wider(
+    names_from = Covariates,
+    values_from = c(Estimate, SE, df, t, p, R2_marginal, R2_conditional),
+    names_glue = "{.value}_{Covariates}"
+  ) %>%
+  select(
+    Task, ModelType, term,
+    Estimate_noCov, SE_noCov, df_noCov, t_noCov, p_noCov, R2_marginal_noCov, R2_conditional_noCov,
+    Estimate_Cov,   SE_Cov,   df_Cov,   t_Cov,   p_Cov,   R2_marginal_Cov,   R2_conditional_Cov
+  )
+
+###############################################################################
+# PART 2 — ALL STAXI MODELS (Trait, In, Out, State)
+###############################################################################
+
+staxi_model_list <- list(
+  # CFS
+  CFS_Trait_noCov = model_CFS_STAXI_trait,
+  CFS_Trait_Cov   = model_CFS_STAXI_trait_b,
+  CFS_In_noCov    = model_CFS_STAXI_IN,
+  CFS_In_Cov      = model_CFS_STAXI_IN_b,
+  CFS_Out_noCov   = model_CFS_STAXI_OUT,
+  CFS_Out_Cov     = model_CFS_STAXI_OUT_b,
+  CFS_State_noCov = model_CFS_STAXI_state,
+  CFS_State_Cov   = model_CFS_STAXI_state_b,
+
+  # FERT RT
+  FERT_RT_Trait_noCov = model_FERT_RT_STAXI_trait,
+  FERT_RT_Trait_Cov   = model_FERT_RT_STAXI_trait_b,
+  FERT_RT_In_noCov    = model_FERT_RT_STAXI_IN,
+  FERT_RT_In_Cov      = model_FERT_RT_STAXI_IN_b,
+  FERT_RT_Out_noCov   = model_FERT_RT_STAXI_OUT,
+  FERT_RT_Out_Cov     = model_FERT_RT_STAXI_OUT_b,
+  FERT_RT_State_noCov = model_FERT_RT_STAXI_state,
+  FERT_RT_State_Cov   = model_FERT_RT_STAXI_state_b,
+
+  # FERT Accuracy
+  FERT_AC_Trait_noCov = model_FERT_AC_STAXI_trait,
+  FERT_AC_Trait_Cov   = model_FERT_AC_STAXI_trait_b,
+  FERT_AC_In_noCov    = model_FERT_AC_STAXI_IN,
+  FERT_AC_In_Cov      = model_FERT_AC_STAXI_IN_b,
+  FERT_AC_Out_noCov   = model_FERT_AC_STAXI_OUT,
+  FERT_AC_Out_Cov     = model_FERT_AC_STAXI_OUT_b,
+  FERT_AC_State_noCov = model_FERT_AC_STAXI_state,
+  FERT_AC_State_Cov   = model_FERT_AC_STAXI_state_b
+)
+
+staxi_results <- imap(staxi_model_list, extract_model_clean)
+
+staxi_table <- map_dfr(names(staxi_results), function(model_name){
+
+  df <- staxi_results[[model_name]]$coefs
+  r2 <- staxi_results[[model_name]]$r2
+
+  df %>%
+    mutate(
+      Model = model_name,
+      R2_marginal = r2$R2_marginal,
+      R2_conditional = r2$R2_conditional
+    )
+})
+
+staxi_table <- staxi_table %>%
+  mutate(
+    Task = case_when(
+      grepl("CFS", Model) ~ "CFS",
+      grepl("FERT_RT", Model) ~ "FERT RT",
+      grepl("FERT_AC", Model) ~ "FERT Accuracy"
+    ),
+    Covariates = ifelse(grepl("_noCov", Model), "noCov", "Cov"),
+    ModelType = case_when(
+      grepl("Trait", Model) ~ "STAXI Trait",
+      grepl("In", Model) ~ "STAXI In",
+      grepl("Out", Model) ~ "STAXI Out",
+      grepl("State", Model) ~ "STAXI State"
+    ),
+    term = factor(term, levels = term_order)
+  ) %>%
+  arrange(Task, ModelType, term)
+
+staxi_comparison_table <- staxi_table %>%
+  pivot_wider(
+    names_from = Covariates,
+    values_from = c(Estimate, SE, df, t, p, R2_marginal, R2_conditional),
+    names_glue = "{.value}_{Covariates}"
+  ) %>%
+  select(
+    Task, ModelType, term,
+    Estimate_noCov, SE_noCov, df_noCov, t_noCov, p_noCov, R2_marginal_noCov, R2_conditional_noCov,
+    Estimate_Cov,   SE_Cov,   df_Cov,   t_Cov,   p_Cov,   R2_marginal_Cov,   R2_conditional_Cov
+  )
+
+###############################################################################
+# EXPORT TABLES
+###############################################################################
+
+write.xlsx(simple_comparison_table, "LMM_simple_models_comparison.xlsx", overwrite = TRUE)
+write.xlsx(staxi_comparison_table, "LMM_STAXI_models_comparison.xlsx", overwrite = TRUE)
+
+
+```
+
+
+## Plots of LMM
+```{r, echo=FALSE}
+
+# APA theme
+theme_apa <- theme_minimal(base_size = 14) +
+  theme(
+    panel.grid.minor = element_blank(),
+    panel.grid.major.x = element_blank(),
+    plot.title = element_text(face = "bold", size = 16),
+    axis.title = element_text(face = "bold"),
+    legend.position = "none"
+  )
+
+# Helper: compute dynamic offsets
+compute_offsets <- function(pred) {
+  y_min <- min(pred$conf.low)
+  y_max <- max(pred$conf.high)
+  range <- y_max - y_min
+  
+  list(
+    y_max = y_max,
+    range = range,
+    b1 = y_max + 0.10 * range,
+    l1 = y_max + 0.15 * range,
+    b2 = y_max + 0.25 * range,
+    l2 = y_max + 0.30 * range,
+    b3 = y_max + 0.40 * range,
+    l3 = y_max + 0.45 * range
+  )
+}
+
+# Helper: build emotion-effect plot with brackets
+emotion_plot <- function(pred, title, ylab, comparisons) {
+  
+  pred$Emotion <- factor(pred$x,
+                         levels = c("anger", "fear", "happy", "neutral"),
+                         labels = c("Anger", "Fear", "Happy", "Neutral"))
+  
+  offs <- compute_offsets(pred)
+  
+  p <- ggplot(pred, aes(x = Emotion, y = predicted)) +
+    geom_point(size = 3) +
+    geom_line(aes(group = 1), linewidth = 1) +
+    geom_errorbar(aes(ymin = conf.low, ymax = conf.high), width = 0.1) +
+    labs(title = title, x = "Emotion", y = ylab) +
+    theme_apa +
+    theme(
+      plot.margin = margin(t = 60, r = 10, b = 10, l = 10),
+      plot.title = element_text(vjust = 5)
+    ) +
+    scale_y_continuous(expand = expansion(mult = c(0.05, 0.30))) +
+    coord_cartesian(clip = "off")
+  
+  # Add brackets dynamically
+  for (i in seq_along(comparisons)) {
+    cmp <- comparisons[[i]]
+    x1 <- cmp$x1
+    x2 <- cmp$x2
+    by <- offs[[paste0("b", i)]]
+    ly <- offs[[paste0("l", i)]]
+    
+    p <- p +
+      annotate("segment", x = x1, xend = x2, y = by, yend = by) +
+      annotate("segment", x = x1, xend = x1, y = by, yend = by - 0.05 * offs$range) +
+      annotate("segment", x = x2, xend = x2, y = by, yend = by - 0.05 * offs$range) +
+      annotate("text", x = (x1 + x2)/2, y = ly,
+               label = cmp$label, fontface = "bold", size = 4)
+  }
+  
+  return(p)
+}
+
+
+pred_CFS <- as.data.frame(ggpredict(model_CFS_mixed, terms = "Emotion"))
+
+plot_CFS_emotion <- emotion_plot(
+  pred_CFS,
+  "Emotion Effects on CFS Reaction Times",
+  "Reaction Time (s)",
+  list(
+    list(x1=1, x2=2, label="Fear faster than Anger (p < .001)"),
+    list(x1=1, x2=3, label="Happy slower than Anger (p = .036)"),
+    list(x1=1, x2=4, label="Neutral faster than Anger (p = .007)")
+  )
+)
+
+
+pred_RT <- as.data.frame(ggpredict(model_FERT_RT_mixed, terms = "Emotion"))
+
+plot_FERT_RT_emotion <- emotion_plot(
+  pred_RT,
+  "Emotion Effects on FERT Reaction Times",
+  "Reaction Time (ms)",
+  list(
+    list(x1=1, x2=2, label="Fear higher than Anger (p < .001)"),
+    list(x1=1, x2=3, label="Happy lower than Anger (p < .001)"),
+    list(x1=1, x2=4, label="Neutral lower than Anger (p < .001)")
+  )
+)
+
+
+
+pred_AC <- as.data.frame(ggpredict(model_FERT_AC_mixed, terms = "Emotion"))
+
+plot_FERT_AC_emotion <- emotion_plot(
+  pred_AC,
+  "Emotion Effects on FERT Accuracy",
+  "Accuracy (%)",
+  list(
+    list(x1=1, x2=2, label="Fear lower than Anger (p < .001)"),
+    list(x1=1, x2=3, label="Happy higher than Anger (p < .001)"),
+    list(x1=1, x2=4, label="Neutral higher than Anger (p < .001)")
+  )
+)
+
+
+ggsave("plot_CFS_Emotion.pdf", plot_CFS_emotion,width = 8, height = 6)
+ggsave("plot_FERT_RT_emotion.pdf", plot_FERT_RT_emotion,width = 8, height = 6)
+ggsave("plot_FERT_AC_Emotion.pdf", plot_FERT_AC_emotion,width = 8, height = 6)
+
+ggsave("plot_CFS_Emotion.png", plot_CFS_emotion, width = 8, height = 6, dpi = 300)
+ggsave("plot_FERT_RT_Emotion.png", plot_FERT_RT_emotion, width = 8, height = 6, dpi = 300)
+ggsave("plot_FERT_AC_Emotion.png", plot_FERT_AC_emotion, width = 8, height = 6, dpi = 300)
+
+
+```
+
+# PLOTS FOR INTERACTION MODELS
+```{r, echo=FALSE}
+theme_apa <- theme_minimal(base_size = 14) +
+  theme(
+    panel.grid.minor = element_blank(),
+    panel.grid.major.x = element_blank(),
+    plot.title = element_text(face = "bold", size = 16, vjust = 4),
+    axis.title = element_text(face = "bold"),
+    legend.position = "top",
+    legend.title = element_text(face = "bold"),
+    plot.margin = margin(t = 40, r = 10, b = 10, l = 10)
+  )
+
+# Dynamic spacing helper
+compute_offsets <- function(df) {
+  y_min <- min(df$conf.low)
+  y_max <- max(df$conf.high)
+  range <- y_max - y_min
+  list(
+    y_max = y_max,
+    range = range,
+    b1 = y_max + 0.10 * range,
+    l1 = y_max + 0.15 * range,
+    b2 = y_max + 0.25 * range,
+    l2 = y_max + 0.30 * range,
+    b3 = y_max + 0.40 * range,
+    l3 = y_max + 0.45 * range
+  )
+}
+
+
+# Function to build the interaction models
+interaction_plot <- function(model, staxi_var, title, sig_pairs = NULL) {
+
+  # Get predictions
+  pred <- as.data.frame(
+    ggpredict(model, terms = c("Emotion", paste0(staxi_var, " [meansd]")))
+  )
+
+  # Detect correct column name (x or .x)
+  emotion_col <- if ("x" %in% names(pred)) "x" else ".x"
+
+  # Convert to capitalized Emotion factor
+  pred$Emotion <- factor(
+    tools::toTitleCase(as.character(pred[[emotion_col]])),
+    levels = c("Anger", "Fear", "Happy", "Neutral")
+  )
+
+  # Compute dynamic spacing
+  offs <- compute_offsets(pred)
+
+  # Base plot
+  p <- ggplot(pred, aes(x = Emotion, y = predicted, color = group)) +
+    geom_line(linewidth = 1) +
+    geom_point(size = 2) +
+    geom_ribbon(aes(ymin = conf.low, ymax = conf.high, fill = group),
+                alpha = 0.15, linewidth = 0) +
+    labs(
+      title = title,
+      x = "Emotion",
+      y = "Predicted Value",
+      color = staxi_var,
+      fill = staxi_var
+    ) +
+    theme_apa +
+    scale_y_continuous(expand = expansion(mult = c(0.05, 0.80))) +
+    coord_cartesian(clip = "off")
+
+  # Add brackets only for significant pairs
+  if (!is.null(sig_pairs)) {
+    for (i in seq_along(sig_pairs)) {
+      pair <- sig_pairs[[i]]
+      x1 <- match(pair$from, c("Anger", "Fear", "Happy", "Neutral"))
+      x2 <- match(pair$to,   c("Anger", "Fear", "Happy", "Neutral"))
+      by <- offs[[paste0("b", i)]]
+      ly <- offs[[paste0("l", i)]]
+
+      p <- p +
+        annotate("segment", x = x1, xend = x2, y = by, yend = by) +
+        annotate("segment", x = x1, xend = x1,
+                 y = by, yend = by - 0.05 * offs$range) +
+        annotate("segment", x = x2, xend = x2,
+                 y = by, yend = by - 0.05 * offs$range) +
+        annotate("text", x = (x1 + x2)/2, y = ly,
+                 label = pair$label, fontface = "bold", size = 4)
+    }
+  }
+
+  return(p)
+}
+
+
+
+#### CFS ####
+p_CFS_IN <- interaction_plot(
+  model_CFS_STAXI_IN,
+  "STAXI_ER_IN",
+  "CFS × STAXI In",
+  sig_pairs = list(
+    list(from="Anger", to="Fear", label="Anger–Fear (p = .017)"),
+    list(from="Anger", to="Neutral", label="Anger–Neutral (p = .005)")
+  )
+)
+
+p_CFS_OUT <- interaction_plot(
+  model_CFS_STAXI_OUT,
+  "STAXI_ER_OUT",
+  "CFS × STAXI Out"
+)
+
+p_CFS_TRAIT <- interaction_plot(
+  model_CFS_STAXI_trait,
+  "STAXI_T_Total",
+  "CFS × STAXI Trait",
+  sig_pairs = list(
+    list(from="Anger", to="Neutral", label="Anger–Neutral (p = .001)")
+  )
+)
+
+p_CFS_STATE <- interaction_plot(
+  model_CFS_STAXI_state,
+  "STAXI_S_Total",
+  "CFS × STAXI State",
+  sig_pairs = list(
+    list(from="Anger", to="Neutral", label="Anger–Neutral (p = .001)")
+  )
+)
+
+
+FIGURE_CFS <- (p_CFS_IN | p_CFS_OUT) /
+              (p_CFS_TRAIT | p_CFS_STATE)
+
+
+
+
+
+```
+# 
+```{r, echo=FALSE}

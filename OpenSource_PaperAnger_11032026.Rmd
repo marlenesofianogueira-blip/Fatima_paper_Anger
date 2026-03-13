@@ -1,0 +1,219 @@
+---
+title: "The Anger You See and the Anger You Don’t:Awareness and Expression Styles in Facial Emotion Processing"
+author: "Marlene Nogueira"
+date: "2026-03-11"
+output: html_document
+---
+
+This script was created for the statistical analysis of the manuscript entitled "The Anger You See and the Anger You Don’t:Awareness and Expression Styles in Facial Emotion Processing" authored by Fátima Saraiva¹, Joana Coutinho¹, Susana Capela¹, Francisco Rosa¹, Catarina Fagundes¹, Marlene Nogueira¹, Natividade Couto Pereira¹, Marieke Martens², Catherine J Harmer², Adriana Sampaio¹, and Liliana P Capitão¹.
+
+¹Psychology Research Centre (CIPsi), School of Psychology, University of Minho, Braga, Portugal
+²Department of Psychiatry, University of Oxford, Oxford, United Kingdom (UK)
+
+```{r Load libraries, data and select variables}
+rm(list = ls())
+
+library(lme4)
+library(lmerTest) 
+library(openxlsx)
+library(dplyr)
+library(tidyr)
+library(ggeffects)
+library(performance)
+library(ggplot2)
+library(modelsummary)
+library(broom.mixed)
+library(purrr)
+
+
+database <- read.xlsx("/PATH/Database_STAXI_CFS_FERT_GoNoGo.xlsx", sep = ";")
+database_clean <- database %>%
+  select(
+    ID, Sex, Age, Occupation,
+    STAXI_S_Total, STAXI_T_Temp, STAXI_T_Reac, STAXI_T_Total,
+    STAXI_ER_IN, STAXI_ER_OUT, STAXI_ER_AC, STAXI_ER_ER, STAXI_ER_SUM,
+    CFS_RT_anger, CFS_RT_fear, CFS_RT_happy, CFS_RT_neutral,
+    FERT_e_anger_RTmean, FERT_e_fear_RTmean, FERT_e_happy_RTmean, FERT_e_neutral_RTmean,
+    FERT_e_anger_TotalCorrectPercent, FERT_e_fear_TotalCorrectPercent,
+    FERT_e_happy_TotalCorrectPercent, FERT_e_neutral_TotalCorrectPercent
+  )
+
+# CFS LONG
+CFS_long <- database_clean %>%
+  pivot_longer(
+    cols = starts_with("CFS_RT_"),
+    names_to = "Emotion",
+    values_to = "RT"
+  ) %>%
+  mutate(
+    Emotion = sub("CFS_RT_", "", Emotion)  
+  )
+
+# FERT LONG
+FERT_RT_long <- database_clean %>%
+  pivot_longer(
+    cols = ends_with("RTmean"),
+    names_to = "Emotion",
+    values_to = "RT"
+  ) %>%
+  mutate(
+    Emotion = sub("FERT_e_", "", Emotion),
+    Emotion = sub("_RTmean", "", Emotion)
+  )
+
+FERT_AC_long <- database_clean %>%
+  pivot_longer(
+    cols = ends_with("TotalCorrectPercent"),
+    names_to = "Emotion",
+    values_to = "Accuracy"
+  ) %>%
+  mutate(
+    Emotion = sub("FERT_e_", "", Emotion),
+    Emotion = sub("_TotalCorrectPercent", "", Emotion)
+  )
+```
+
+## Linear Mixed Models - Emotion effect
+
+Separate LMMs were estimated for: 
+(1) reaction times (RTs) in the Continuous Flash Suppression (CFS) task, 
+(2) reaction times in the Facial Expression Recognition Task (FERT), and 
+(3) accuracy in the FERT.
+
+In all models, Emotion (anger, fear, happy, neutral) was included as a fixed effect, with anger specified as the reference category. 
+Participants were included as random intercepts to account for repeated measurements and inter-individual variability. 
+Models were estimated using restricted maximum likelihood (REML) and implemented with the lme4 and lmerTest packages. Age and sex were included as covariates in exploratory models; interaction terms between Emotion and demographic variables were tested but did not improve model fit and were therefore not retained
+
+```{r}
+# CFS
+model_CFS_mixed <- lmer(RT ~ Emotion + (1 | ID), data = CFS_long)
+summary(model_CFS_mixed)
+
+model_CFS_mixed_b <- lmer(RT ~ Emotion + Age + Sex + (1 | ID), data = CFS_long)
+summary(model_CFS_mixed_b)
+
+#FERT RT
+model_FERT_RT_mixed <- lmer(RT ~ Emotion + (1 | ID), data = FERT_RT_long)
+summary(model_FERT_RT_mixed)
+
+model_FERT_RT_mixed_b <- lmer(RT ~ Emotion + Age + Sex + (1 | ID), data = FERT_RT_long)
+summary(model_FERT_RT_mixed_b)
+
+#FERT AC
+model_FERT_AC_mixed <- lmer(Accuracy ~ Emotion + (1 | ID), data = FERT_AC_long)
+summary(model_FERT_AC_mixed)
+
+model_FERT_AC_mixed_b <- lmer(Accuracy ~ Emotion + Age + Sex + (1 | ID), data = FERT_AC_long)
+summary(model_FERT_AC_mixed_b)
+ 
+```
+
+## Linear Mixed Models - STAXI interaction effect
+
+```{r}
+#### CFS LMMS ####
+
+# CFS - STAXI TRAIT 
+model_CFS_STAXI_trait <- lmer(RT ~ Emotion * STAXI_T_Total  + (1 | ID), data = CFS_long)
+summary(model_CFS_STAXI_trait) 
+
+model_CFS_STAXI_trait_b <- lmer(RT ~ Emotion * STAXI_T_Total + Sex + Age + (1 | ID), data = CFS_long)
+summary(model_CFS_STAXI_trait_b)
+
+# CFS - STAXI IN 
+model_CFS_STAXI_IN <- lmer(RT ~ Emotion * STAXI_ER_IN + (1 | ID), data = CFS_long)
+summary(model_CFS_STAXI_IN) 
+
+model_CFS_STAXI_IN_b <- lmer(RT ~ Emotion * STAXI_ER_IN + Sex + Age + (1 | ID), data = CFS_long)
+summary(model_CFS_STAXI_IN_b) 
+
+#CFS - STAXI_OUT
+model_CFS_STAXI_OUT <- lmer(RT ~ Emotion * STAXI_ER_OUT + (1 | ID), data = CFS_long)
+summary(model_CFS_STAXI_OUT) 
+
+model_CFS_STAXI_OUT_b <- lmer(RT ~ Emotion * STAXI_ER_OUT + Sex + Age + (1 | ID), data = CFS_long)
+summary(model_CFS_STAXI_OUT_b) 
+
+#CFS - STAXI state
+model_CFS_STAXI_state <- lmer(RT ~ Emotion * STAXI_S_Total + (1 | ID), data = CFS_long)
+summary(model_CFS_STAXI_state) 
+
+model_CFS_STAXI_state_b <- lmer(RT ~ Emotion * STAXI_S_Total + Age + Sex + (1 | ID), data = CFS_long)
+summary(model_CFS_STAXI_state_b)
+
+
+#### FERT RT LMMS ####
+
+# FERT RT - STAXI trait
+model_FERT_RT_STAXI_trait <- lmer(RT ~ Emotion * STAXI_T_Total + (1 | ID), data = FERT_RT_long)
+summary(model_FERT_RT_STAXI_trait)
+
+model_FERT_RT_STAXI_trait_b <- lmer(RT ~ Emotion * STAXI_T_Total + Sex + Age + (1 | ID), data = FERT_RT_long)
+summary(model_FERT_RT_STAXI_trait_b)
+
+# FERT RT - STAXI IN
+model_FERT_RT_STAXI_IN <- lmer(RT ~ Emotion * STAXI_ER_IN + (1 | ID), data = FERT_RT_long)
+summary(model_FERT_RT_STAXI_IN)
+
+model_FERT_RT_STAXI_IN_b <- lmer(RT ~ Emotion * STAXI_ER_IN + Sex + Age + (1 | ID),data = FERT_RT_long)
+summary(model_FERT_RT_STAXI_IN_b) 
+
+# FERT RT - STAXI OUT
+model_FERT_RT_STAXI_OUT <- lmer(RT ~ Emotion * STAXI_ER_OUT + (1 | ID), data = FERT_RT_long)
+summary(model_FERT_RT_STAXI_OUT)
+
+model_FERT_RT_STAXI_OUT_b <- lmer(RT ~ Emotion * STAXI_ER_OUT + Sex + Age + (1 | ID),data = FERT_RT_long)
+summary(model_FERT_RT_STAXI_OUT_b) 
+
+# FERT RT - STAXI State
+model_FERT_RT_STAXI_state <- lmer(RT ~ Emotion * STAXI_S_Total + (1 | ID), data = FERT_RT_long)
+summary(model_FERT_RT_STAXI_state)
+
+model_FERT_RT_STAXI_state_b <- lmer(RT ~ Emotion * STAXI_S_Total + Sex + Age + (1 | ID),data = FERT_RT_long)
+summary(model_FERT_RT_STAXI_state_b) 
+
+
+
+#### FERT AC LMMS ####
+
+# FERT AC - STAXI trait
+model_FERT_AC_STAXI_trait <- lmer(Accuracy ~ Emotion * STAXI_T_Total + (1 | ID), data = FERT_AC_long)
+summary(model_FERT_AC_STAXI_trait)
+
+model_FERT_AC_STAXI_trait_b <- lmer(Accuracy ~ Emotion * STAXI_T_Total + Sex + Age + (1 | ID), data = FERT_AC_long)
+summary(model_FERT_AC_STAXI_trait_b) 
+
+# FERT AC - STAXI IN
+model_FERT_AC_STAXI_IN <- lmer(Accuracy ~ Emotion * STAXI_ER_IN + (1 | ID), data = FERT_AC_long)
+summary(model_FERT_AC_STAXI_IN)
+
+model_FERT_AC_STAXI_IN_b <- lmer(Accuracy ~ Emotion * STAXI_ER_IN + Sex + Age + (1 | ID), data = FERT_AC_long)
+summary(model_FERT_AC_STAXI_IN_b) 
+
+# FERT AC - STAXI OUT
+model_FERT_AC_STAXI_OUT <- lmer(Accuracy ~ Emotion * STAXI_ER_OUT + (1 | ID), data = FERT_AC_long)
+summary(model_FERT_AC_STAXI_OUT)
+
+model_FERT_AC_STAXI_OUT_b <- lmer(Accuracy ~ Emotion * STAXI_ER_OUT + Sex + Age + (1 | ID), data = FERT_AC_long)
+summary(model_FERT_AC_STAXI_OUT_b) 
+
+# FERT AC - STAXI state
+model_FERT_AC_STAXI_state <- lmer(Accuracy ~ Emotion * STAXI_S_Total + (1 | ID), data = FERT_AC_long)
+summary(model_FERT_AC_STAXI_state)
+
+model_FERT_AC_STAXI_state_b <- lmer(Accuracy ~ Emotion * STAXI_S_Total + Sex + Age + (1 | ID), data = FERT_AC_long)
+summary(model_FERT_AC_STAXI_state_b) 
+
+```
+
+Note that the `echo = FALSE` parameter was added to the code chunk to prevent printing of the R code that generated the plot.
+```{r pressure, echo=FALSE}
+```
+
+## Including Plots
+
+You can also embed plots, for example:
+
+```{r pressure, echo=FALSE}
+plot(pressure)
+```
